@@ -11,7 +11,8 @@ const MAX_COOKIE_HEADER = 8192;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 function isSecureRequest(request) {
-  try { return new URL(request.url).protocol === 'https:'; } catch { return false; }
+  try { if (new URL(request.url).protocol === 'https:') return true; } catch { /* 交给转发头判断 */ }
+  return request.headers.get('x-forwarded-proto') === 'https';
 }
 
 export async function sha256Hex(text) {

@@ -1,10 +1,10 @@
-// 本地开发专用：内存数据库与存储，运行真实业务路由（functions/router.mjs）。
+// 本地开发专用：内存数据库与存储，运行真实业务路由（cloud-functions/_lib/router.mjs）。
 // 该目录不会进入发布产物（webDirectory=dist, functionDirectory=functions）。
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { hashPassword } from '../functions/passwords.mjs';
+import { hashPassword } from '../cloud-functions/_lib/passwords.mjs';
 
 export class LocalError extends Error {
   constructor(code, status) { super(code); this.code = code; this.status = status; }
@@ -218,7 +218,7 @@ export async function startLocalBackend(application, { port = 0 } = {}) {
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const { createApplication } = await import('../functions/router.mjs');
+  const { createApplication } = await import('../cloud-functions/_lib/router.mjs');
   const backend = await startLocalBackend((runtime) => createApplication({
     db: runtime.db,
     storage: runtime.storage,

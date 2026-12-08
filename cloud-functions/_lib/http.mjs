@@ -22,9 +22,12 @@ export function errorJson(code, status, extra = {}) {
   return json({ error: code }, status, extra);
 }
 
-// 网关会把 app 段替换成部署的物理函数名，Provider 也可能先剥掉 /functions/v1。
+// EdgeOne 文件路由直接暴露 /api/*；旧网关会把 app 段替换成部署的物理函数名，
+// 也可能先剥掉 /functions/v1。两种前缀都归一成同一条应用路径。
 export function applicationPath(request) {
-  const match = new URL(request.url).pathname.match(/^\/(?:functions\/v1\/)?(?:app|app-d[0-9a-f]{32})(\/.*)?$/);
+  const { pathname } = new URL(request.url);
+  if (pathname === '/api' || pathname.startsWith('/api/')) return pathname;
+  const match = pathname.match(/^\/(?:functions\/v1\/)?(?:app|app-d[0-9a-f]{32})(\/.*)?$/);
   if (!match) throw new AppError('not_found', 404);
   return match[1] || '/';
 }
@@ -42,7 +45,14 @@ export function requireTrustedOrigin(request, configuredOrigin = '') {
     try { url = new URL(configuredOrigin); } catch { throw new AppError('application_auth_not_configured', 503); }
     expected = url.origin;
   } else {
-    expected = new URL(request.url).origin;
+    // CDN 回源可能把 request.url 换成内部地址；同时接受平台注入的转发头。
+    const url = new URL(request.url);
+    const allowed = new Set([url.origin]);
+    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
+    const host = request.headers.get('x-forwarded-host')?.split(',')[0].trim();
+    if (host && (proto === 'https' || proto === 'http')) allowed.add(`${proto}://${host}`);
+    if (!allowed.has(origin)) throw new AppError('origin_forbidden', 403);
+    return;
   }
   if (origin !== expected) throw new AppError('origin_forbidden', 403);
 }

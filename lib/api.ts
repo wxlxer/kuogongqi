@@ -1,3 +1,5 @@
+import { preparePhoto } from "./compress-image";
+
 export class RequestError extends Error {
   constructor(public code: string, public status = 0, public uncertain = false) {
     super(code);
@@ -7,7 +9,7 @@ export class RequestError extends Error {
 export async function requestJson(path: string, init?: RequestInit): Promise<any> {
   let response: Response;
   try {
-    response = await fetch(`/functions/v1/app${path}`, {
+    response = await fetch(path, {
       ...init,
       credentials: "same-origin",
       headers: {
@@ -80,14 +82,21 @@ export const api = {
   },
   voidPhoto: (id: string) => post(`/api/photos/${id}/void`, {}),
   uploadPhoto: async (checkupId: string, file: File): Promise<void> => {
+    let prepared: File;
+    try {
+      prepared = await preparePhoto(file);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      throw new RequestError(code === "invalid_upload" ? "invalid_upload" : "upload_failed", 0, true);
+    }
     const id = crypto.randomUUID();
     const init = await post(`/api/checkups/${checkupId}/photos`, {
       id,
-      size: file.size,
-      contentType: file.type,
+      size: prepared.size,
+      contentType: prepared.type,
     });
     const signedUrl = init?.signedUrl;
-    if (typeof signedUrl !== "string" || !signedUrl.startsWith("/")) {
+    if (typeof signedUrl !== "string" || !(signedUrl.startsWith("/") || signedUrl.startsWith("https://"))) {
       throw new RequestError("invalid_response");
     }
     let upload: Response;
@@ -95,8 +104,8 @@ export const api = {
       upload = await fetch(signedUrl, {
         method: "PUT",
         credentials: "same-origin",
-        headers: { "content-type": file.type || "application/octet-stream" },
-        body: file,
+        headers: { "content-type": prepared.type },
+        body: prepared,
       });
     } catch {
       throw new RequestError("upload_failed", 0, true);

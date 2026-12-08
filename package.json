@@ -10,12 +10,14 @@
     "predev": "node scripts/check-node.mjs",
     "prebuild": "node scripts/check-node.mjs",
     "dev": "node dev/local.mjs",
+    "dev:edge": "node dev/edgeone.mjs",
     "build": "tsc --noEmit && node scripts/build.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "dev:frontend": "vite --host 127.0.0.1"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
+    "@edgeone/pages-blob": "^0.0.21",
     "@hookform/resolvers": "^5.7.1",
     "@shadcn/react": "^0.3.0",
     "class-variance-authority": "0.7.1",

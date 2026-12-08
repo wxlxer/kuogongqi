@@ -24,9 +24,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, messageFor, PHOTO_MAX_BYTES, PHOTO_TYPES } from "@/lib/api";
+import { api, messageFor, PHOTO_TYPES } from "@/lib/api";
 import { formatFullDate, formatWeekday, parseYmd, today, ymd } from "@/lib/dates";
 import type { Checkup, Child, Photo, Records } from "@/lib/types";
+
+const RAW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 
 function PhotoTile({
   photo,
@@ -197,9 +199,9 @@ export function CheckupsScreen({ child, records, onChanged }: { child: Child; re
   async function addPhotos(files: FileList | null) {
     if (!detail || !files || files.length === 0) return;
     const candidates = Array.from(files);
-    const valid = candidates.filter((file) => PHOTO_TYPES.includes(file.type) && file.size > 0 && file.size <= PHOTO_MAX_BYTES);
+    const valid = candidates.filter((file) => PHOTO_TYPES.includes(file.type) && file.size > 0 && file.size <= RAW_PHOTO_MAX_BYTES);
     if (valid.length !== candidates.length) {
-      toast.error(`已跳过 ${candidates.length - valid.length} 个格式不支持或超过 5MB 的文件`);
+      toast.error(`已跳过 ${candidates.length - valid.length} 个格式不支持或超过 25MB 的文件`);
     }
     if (valid.length === 0) return;
     setUploading({ done: 0, total: valid.length });
@@ -358,7 +360,7 @@ export function CheckupsScreen({ child, records, onChanged }: { child: Child; re
                   <ImagePlus />
                   从相册选择
                 </Button>
-                <span className="self-center text-xs text-muted-foreground">单张不超过 5MB</span>
+                <span className="self-center text-xs text-muted-foreground">原图自动压缩，单张上限 25MB</span>
               </div>
 
               <DialogFooter>

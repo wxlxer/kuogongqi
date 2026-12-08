@@ -478,7 +478,7 @@ async function initPhoto(db, storage, request, checkupId) {
     if (photo.status === 'ready') return json({ photoId: photo.id, status: 'ready' });
   }
 
-  const signed = await storage.createSignedUploadUrl(objectPath, { upsert: false });
+  const signed = await storage.createSignedUploadUrl(objectPath, { upsert: false, contentType });
   return json({ photoId: photo.id, status: 'pending', signedUrl: signed.signedUrl }, 201);
 }
 
@@ -487,7 +487,7 @@ async function photoUploadUrl(db, storage, request, photoId) {
   const photo = await fetchPhoto(db, session.userId, photoId);
   await fetchCheckup(db, session.userId, photo.checkup_id);
   if (photo.status !== 'pending') throw new AppError('upload_already_ready', 409);
-  const signed = await storage.createSignedUploadUrl(photo.object_path, { upsert: false });
+  const signed = await storage.createSignedUploadUrl(photo.object_path, { upsert: false, contentType: photo.content_type });
   return json({ photoId: photo.id, signedUrl: signed.signedUrl });
 }
 
@@ -666,6 +666,7 @@ export function createApplication({ db, storage, origin = '' }) {
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state, ctx.request);
       if (error instanceof AppError) return errorJson(error.code, error.status);
+      if (globalThis.process?.env?.EDGE_DEBUG) console.error('[app]', error);
       return errorJson('service_unavailable', 503);
     }
   };
