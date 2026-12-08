@@ -670,7 +670,7 @@ export function createApplication({ db, storage, origin = '' }) {
         return errorJson(error.code, error.status);
       }
       if (globalThis.process?.env?.EDGE_DEBUG) console.error('[app]', error);
-      return errorJson('service_unavailable', 503, { 'x-error-detail': String(error?.message ?? error).slice(0, 180) });
+      return errorJson('service_unavailable', 503);
     }
   };
 }
