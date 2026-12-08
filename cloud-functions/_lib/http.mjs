@@ -68,32 +68,68 @@ export function requireTrustedOrigin(request, configuredOrigin = '') {
   if (origin !== expected) throw new AppError('origin_forbidden', 403);
 }
 
-// 按实际流读取的字节数设上限，不信任 Content-Length。
+// 按实际读取的字节数设上限，不信任 Content-Length。
+async function readBodyBytes(request, maxBytes) {
+  const body = request.body;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > maxBytes) {
+          await reader.cancel();
+          throw new AppError('payload_too_large', 413);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    return bytes;
+  }
+  // Node 运行时可能给的是普通流/Buffer/字符串，而不是 Web ReadableStream。
+  if (body && typeof body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of body) {
+      const part = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : new Uint8Array(chunk);
+      size += part.length;
+      if (size > maxBytes) throw new AppError('payload_too_large', 413);
+      chunks.push(part);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    return bytes;
+  }
+  let bytes;
+  if (typeof request.arrayBuffer === 'function') {
+    bytes = new Uint8Array(await request.arrayBuffer());
+  } else if (typeof request.text === 'function') {
+    bytes = new TextEncoder().encode(await request.text());
+  } else if (typeof body === 'string') {
+    bytes = new TextEncoder().encode(body);
+  } else if (body && ArrayBuffer.isView(body)) {
+    bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  } else {
+    throw new AppError('invalid_input', 400);
+  }
+  if (bytes.length > maxBytes) throw new AppError('payload_too_large', 413);
+  return bytes;
+}
+
 export async function readJson(request, maxBytes = BODY_LIMIT_BYTES) {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
     throw new AppError('invalid_input', 400);
   }
-  const reader = request.body?.getReader();
-  if (!reader) throw new AppError('invalid_input', 400);
-  const chunks = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > maxBytes) {
-        await reader.cancel();
-        throw new AppError('payload_too_large', 413);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await readBodyBytes(request, maxBytes);
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
