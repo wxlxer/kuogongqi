@@ -664,10 +664,13 @@ export function createApplication({ db, storage, origin = '' }) {
     try {
       return await route(db, storage, ctx.request, typeof origin === 'function' ? origin() : origin);
     } catch (error) {
-      if (error instanceof SessionRequired) return unauthorized(error.state, ctx.request);
-      if (error instanceof AppError) return errorJson(error.code, error.status);
+      if (error instanceof SessionRequired || error?.name === 'SessionRequired') return unauthorized(error.state, ctx.request);
+      // 打包器可能复制模块，跨文件的 AppError 不再是同一个类；按形状识别。
+      if (Number.isInteger(error?.status) && typeof error?.code === 'string') {
+        return errorJson(error.code, error.status);
+      }
       if (globalThis.process?.env?.EDGE_DEBUG) console.error('[app]', error);
-      return errorJson('service_unavailable', 503);
+      return errorJson('service_unavailable', 503, { 'x-error-detail': String(error?.message ?? error).slice(0, 180) });
     }
   };
 }
