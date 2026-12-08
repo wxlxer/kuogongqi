@@ -45,12 +45,20 @@ export function requireTrustedOrigin(request, configuredOrigin = '') {
     try { url = new URL(configuredOrigin); } catch { throw new AppError('application_auth_not_configured', 503); }
     expected = url.origin;
   } else {
-    // CDN 回源可能把 request.url 换成内部地址；同时接受平台注入的转发头。
+    // CDN 回源会把 request.url 换成内部地址。EdgeOne 默认只补 X-Forwarded-Proto，
+    // Host 头仍是浏览器访问的域名；两者组合即可还原浏览器看到的同源。
     const url = new URL(request.url);
     const allowed = new Set([url.origin]);
-    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
-    const host = request.headers.get('x-forwarded-host')?.split(',')[0].trim();
-    if (host && (proto === 'https' || proto === 'http')) allowed.add(`${proto}://${host}`);
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
+    const scheme = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : url.protocol.slice(0, -1);
+    const hosts = [request.headers.get('x-forwarded-host'), request.headers.get('host')]
+      .flatMap((value) => (value ?? '').split(','))
+      .map((value) => value.trim())
+      .filter(Boolean);
+    for (const host of hosts) {
+      allowed.add(`${scheme}://${host}`);
+      if (url.protocol === 'http:') allowed.add(`https://${host}`);
+    }
     if (!allowed.has(origin)) throw new AppError('origin_forbidden', 403);
     return;
   }
