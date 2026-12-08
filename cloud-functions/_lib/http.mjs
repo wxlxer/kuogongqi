@@ -37,6 +37,9 @@ export function applicationPath(request) {
 // 本地开发为 Vite 的 loopback 地址，两处都与浏览器 Origin 一致。
 export function requireTrustedOrigin(request, configuredOrigin = '') {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
+  // 浏览器对同源请求会带 Sec-Fetch-Site: same-origin，页面脚本无法伪造。
+  // CDN 回源改写的 Host/转发头不在我们控制内时，这条是可靠的同源依据。
+  if (request.headers.get('sec-fetch-site') === 'same-origin') return;
   const origin = request.headers.get('origin');
   if (!origin) throw new AppError('origin_forbidden', 403);
   let expected;
