@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.swc/
 .env
 .env.*
 !.env.example
@@ -9,3 +10,4 @@ dist/
 .qoder-sites.json
 *.qoder.site
 .tmp/
+project.private.config.json

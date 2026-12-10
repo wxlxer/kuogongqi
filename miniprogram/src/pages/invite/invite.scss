@@ -1,0 +1,57 @@
+.invite-hero {
+  padding: 40px 8px;
+}
+
+.invite-hero-title {
+  display: block;
+  font-size: 52px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  color: var(--upper);
+}
+
+.invite-hero-sub {
+  display: block;
+  margin-top: 10px;
+  font-size: 26px;
+  color: var(--muted);
+}
+
+.invite-child-label {
+  display: block;
+  font-size: 23px;
+  color: var(--muted);
+}
+
+.invite-child-name {
+  display: block;
+  margin-top: 6px;
+  font-size: 44px;
+  font-weight: 600;
+}
+
+.invite-desc {
+  display: block;
+  margin-top: 20px;
+  font-size: 24px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.invite-enter {
+  margin-top: 28px;
+}
+
+.invite-error {
+  display: block;
+  color: var(--danger);
+  font-size: 26px;
+  line-height: 1.6;
+}
+
+.invite-code-note {
+  display: block;
+  margin-top: 24px;
+  font-size: 21px;
+  color: var(--muted);
+}

@@ -1,0 +1,75 @@
+.records-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 4px 20px;
+}
+
+.records-title {
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.records-count {
+  font-size: 24px;
+}
+
+.records-actions {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.flex-btn {
+  flex: 1;
+  font-size: 28px;
+}
+
+.records-card {
+  padding: 8px 28px;
+}
+
+.jaw-tag {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.jaw-tag.upper {
+  background: var(--upper-soft);
+  color: var(--upper);
+}
+
+.jaw-tag.lower {
+  background: var(--lower-soft);
+  color: var(--lower);
+}
+
+.record-time {
+  display: block;
+  font-size: 28px;
+  font-weight: 500;
+}
+
+.record-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 23px;
+  color: var(--muted);
+}
+
+.record-delete {
+  font-size: 24px;
+  color: var(--danger);
+  padding: 10px 0 10px 16px;
+}
+
+.error-text {
+  color: var(--danger);
+  font-size: 26px;
+}
