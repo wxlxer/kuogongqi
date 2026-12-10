@@ -114,7 +114,12 @@ function JawCard({
             </p>
           </div>
 
-          <dl className="mt-4 grid grid-cols-3 divide-x rounded-xl bg-muted/50 py-2.5 text-center">
+          <div className="mt-3 flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3.5 py-2 text-xs">
+            <span className="text-muted-foreground">矫正总时间（起始于 {formatMonthDay(summary.start)}）</span>
+            <span className="tnum text-sm font-semibold text-foreground">{summary.dayNumber} 天</span>
+          </div>
+
+          <dl className="mt-3 grid grid-cols-3 divide-x rounded-xl bg-muted/50 py-2.5 text-center">
             <div>
               <dt className="text-[11px] text-muted-foreground">已进行</dt>
               <dd className="tnum mt-0.5 text-base font-semibold">{summary.dayNumber} 天</dd>
@@ -192,10 +197,6 @@ export function Dashboard({ child, records, onChanged }: { child: Child; records
         onRecord={() => setRecordJaw("lower")}
         onSetStart={() => setStartJaw("lower")}
       />
-
-      <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-        两条时间线独立计算。「还差 N 天」到期当天调整后，下次日期会顺延 {child.intervalDays} 天。
-      </p>
 
       {recordJaw ? (
         <AdjustmentDialog
