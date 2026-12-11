@@ -4,7 +4,7 @@
 import { AppError, applicationPath, errorJson, json, readJson, requireTrustedOrigin, rows } from './http.mjs';
 import {
   canonicalUsername, isUuid, validateCalendarDate, validateJaw, validateName,
-  validateNote, validateNotches, validatePassword, validateTimestamp,
+  validateNote, validateNotches, validatePassword, validatePlanTime, validateTimestamp,
 } from './validate.mjs';
 import { hashPassword, verifyPassword, verifyPasswordAgainstDummy } from './passwords.mjs';
 import { SESSION_TTL_MS, clearSessionCookie, createSession, revokeSession, sessionCookie, validateSession } from './sessions.mjs';
@@ -19,7 +19,7 @@ const ADJUSTMENT_LIMIT = 300;
 const CHECKUP_LIMIT = 60;
 const PHOTO_LIMIT = 600;
 
-const CHILD_COLUMNS = 'id,owner_id,name,upper_started_on,lower_started_on,interval_days,upper_step,lower_step,created_at';
+const CHILD_COLUMNS = 'id,owner_id,name,upper_started_on,lower_started_on,next_visit_at,interval_days,upper_step,lower_step,created_at';
 const ADJUSTMENT_COLUMNS = 'id,child_id,jaw,occurred_at,notches,note,created_at';
 const CHECKUP_COLUMNS = 'id,child_id,taken_on,note,created_at';
 const PHOTO_COLUMNS = 'id,checkup_id,status,content_type,byte_size,created_at';
@@ -44,6 +44,7 @@ const childOut = (row) => ({
   name: row.name,
   upperStartedOn: row.upper_started_on ?? null,
   lowerStartedOn: row.lower_started_on ?? null,
+  nextVisitAt: row.next_visit_at ?? null,
   intervalDays: row.interval_days,
   upperStep: row.upper_step,
   lowerStep: row.lower_step,
@@ -260,6 +261,7 @@ async function createChild(db, request) {
     name,
     upper_started_on: null,
     lower_started_on: null,
+    next_visit_at: null,
     interval_days: 3,
     upper_step: 1,
     lower_step: 2,
@@ -280,6 +282,9 @@ async function updateChild(db, request, childId) {
   }
   if (Object.prototype.hasOwnProperty.call(body, 'lowerStartedOn')) {
     update.lower_started_on = body.lowerStartedOn == null ? null : validateCalendarDate(body.lowerStartedOn);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'nextVisitAt')) {
+    update.next_visit_at = validatePlanTime(body.nextVisitAt);
   }
   if (Object.keys(update).length === 0) throw new AppError('invalid_input', 400);
   const updated = rows(await db.from('children').update(update)

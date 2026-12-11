@@ -54,7 +54,7 @@ export const api = {
   createChild: (name: string) => call<{ child: Child }>("createChild", { name }),
   updateChild: (
     id: string,
-    changes: Partial<Record<"name" | "intervalDays" | "upperStep" | "lowerStep" | "upperStartedOn" | "lowerStartedOn", string | number | null>>,
+    changes: Partial<Record<"name" | "intervalDays" | "upperStep" | "lowerStep" | "upperStartedOn" | "lowerStartedOn" | "nextVisitAt", string | number | null>>,
   ) => call<{ child: Child }>("updateChild", { id, changes }),
   records: (childId: string) => call<Records>("records", { childId }),
   createAdjustment: (payload: { id: string; childId: string; jaw: Jaw; occurredAt: string; notches: number; note: string | null }) =>

@@ -95,6 +95,16 @@ function validateTimestamp(raw) {
   return new Date(ms).toISOString();
 }
 
+function validatePlanAt(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw !== 'string') fail('invalid_time');
+  const ms = Date.parse(raw);
+  const min = Date.UTC(2000, 0, 1);
+  const max = Date.now() + 5 * 365 * 24 * 60 * 60 * 1000;
+  if (!Number.isFinite(ms) || ms < min || ms > max) fail('invalid_time');
+  return new Date(ms).toISOString();
+}
+
 function validateNotches(raw) {
   if (!Number.isInteger(raw) || raw < 1 || raw > 20) fail('invalid_notches');
   return raw;
@@ -133,6 +143,7 @@ function mapChild(doc, role) {
     name: doc.name,
     upperStartedOn: doc.upperStartedOn ?? null,
     lowerStartedOn: doc.lowerStartedOn ?? null,
+    nextVisitAt: doc.nextVisitAt ?? null,
     intervalDays: doc.intervalDays ?? 3,
     upperStep: doc.upperStep ?? 1,
     lowerStep: doc.lowerStep ?? 2,
@@ -289,6 +300,7 @@ async function updateChild(event, openid) {
   for (const key of ['upperStartedOn', 'lowerStartedOn']) {
     if (key in changes) patch[key] = changes[key] == null ? null : validateDate(changes[key]);
   }
+  if ('nextVisitAt' in changes) patch.nextVisitAt = validatePlanAt(changes.nextVisitAt);
   if (Object.keys(patch).length === 0) return { child: mapChild(child, role) };
   const coll = await collection('children');
   await coll.doc(child._id).update({ data: patch });

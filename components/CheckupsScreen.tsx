@@ -25,7 +25,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, messageFor, PHOTO_TYPES } from "@/lib/api";
-import { formatFullDate, formatWeekday, parseYmd, today, ymd } from "@/lib/dates";
+import {
+  calendarDaysBetween,
+  formatFullDate,
+  formatTime,
+  formatWeekday,
+  parseDateTimeInput,
+  parseYmd,
+  toDateTimeInput,
+  today,
+  ymd,
+} from "@/lib/dates";
 import type { Checkup, Child, Photo, Records } from "@/lib/types";
 
 const RAW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
@@ -180,6 +190,150 @@ function CreateCheckupDialog({
   );
 }
 
+function NextVisitDialog({
+  open,
+  onOpenChange,
+  child,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  child: Child;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const at = child.nextVisitAt ? new Date(child.nextVisitAt) : null;
+    setValue(at && !Number.isNaN(at.getTime()) ? toDateTimeInput(at) : `${ymd(today())}T09:00`);
+    setError("");
+    setBusy(false);
+  }, [open, child.nextVisitAt]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    const at = parseDateTimeInput(value);
+    if (!at) {
+      setError("请选择有效的日期和时间。");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateChild(child.id, { nextVisitAt: at.toISOString() });
+      toast.success("已记录下次就医时间");
+      onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      setError(messageFor(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clear() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.updateChild(child.id, { nextVisitAt: null });
+      toast.success("已清除下次就医时间");
+      onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      setError(messageFor(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <DialogHeader>
+            <DialogTitle>下次就医时间</DialogTitle>
+            <DialogDescription>记下预约的复诊时间，检查页会显示倒计时。</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="nextVisitAt">日期与时间</Label>
+            <Input
+              id="nextVisitAt"
+              type="datetime-local"
+              min={`${ymd(today())}T00:00`}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+
+          {error ? (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+
+          <DialogFooter>
+            {child.nextVisitAt ? (
+              <Button type="button" variant="ghost" className="text-destructive sm:mr-auto" disabled={busy} onClick={clear}>
+                清除
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              取消
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" /> : null}
+              保存
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function NextVisitCard({ child, onChanged }: { child: Child; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const raw = child.nextVisitAt ? new Date(child.nextVisitAt) : null;
+  const at = raw && !Number.isNaN(raw.getTime()) ? raw : null;
+  const diff = at ? calendarDaysBetween(at, today()) : 0;
+
+  return (
+    <div className="rounded-2xl border bg-card px-4 py-3 shadow-sm">
+      <div className="flex items-center gap-3">
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl" style={{ background: "var(--warn-soft)", color: "var(--warn)" }}>
+          <CalendarDays className="size-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted-foreground">下次就医</p>
+          {at ? (
+            <p className="tnum mt-0.5 truncate text-sm font-semibold">
+              {formatFullDate(at)} · {formatWeekday(at)} {formatTime(at)}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-sm text-muted-foreground">还没有安排</p>
+          )}
+        </div>
+        {at ? (
+          <span
+            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium"
+            style={diff >= 0 ? { background: "var(--ok-soft)", color: "var(--ok)" } : { background: "var(--danger-soft)", color: "var(--danger)" }}
+          >
+            {diff === 0 ? "就是今天" : diff > 0 ? `还有 ${diff} 天` : `已过 ${-diff} 天`}
+          </span>
+        ) : null}
+        <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+          {at ? "修改" : "设置"}
+        </Button>
+      </div>
+      <NextVisitDialog open={open} onOpenChange={setOpen} child={child} onSaved={onChanged} />
+    </div>
+  );
+}
+
 export function CheckupsScreen({ child, records, onChanged }: { child: Child; records: Records; onChanged: () => void }) {
   const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -255,6 +409,8 @@ export function CheckupsScreen({ child, records, onChanged }: { child: Child; re
           新增检查
         </Button>
       </div>
+
+      <NextVisitCard child={child} onChanged={onChanged} />
 
       {records.checkups.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card/60 px-6 py-12 text-center">

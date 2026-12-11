@@ -47,7 +47,7 @@ export const api = {
   logout: () => post("/api/logout", {}),
   bootstrap: () => requestJson("/api/bootstrap"),
   createChild: (name: string) => post("/api/children", { name }),
-  updateChild: (id: string, changes: Partial<Record<"name" | "upperStartedOn" | "lowerStartedOn", string | null>>) =>
+  updateChild: (id: string, changes: Partial<Record<"name" | "upperStartedOn" | "lowerStartedOn" | "nextVisitAt", string | null>>) =>
     patch(`/api/children/${id}`, changes),
   records: (childId: string) => requestJson(`/api/children/${childId}/records`),
   getChildInvite: (childId: string): Promise<{ invite: { code: string; createdAt: string } | null }> =>

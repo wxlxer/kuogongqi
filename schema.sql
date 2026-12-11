@@ -29,6 +29,7 @@ CREATE TABLE app.children (
   name text NOT NULL,
   upper_started_on text,
   lower_started_on text,
+  next_visit_at timestamptz,
   interval_days integer NOT NULL,
   upper_step integer NOT NULL,
   lower_step integer NOT NULL,

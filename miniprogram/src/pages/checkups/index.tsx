@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Image, Text, View } from "@tarojs/components";
+import { Button, Image, Picker, Text, View } from "@tarojs/components";
 import Taro, { useDidShow } from "@tarojs/taro";
 
 import { api } from "@/lib/api";
-import { formatMonthDay, formatWeekday, parseYmd } from "@/lib/dates";
+import { calendarDaysBetween, formatMonthDay, formatTime, formatWeekday, parseYmd, today, ymd } from "@/lib/dates";
 import { messageFor } from "@/lib/errors";
 import { requireActiveChild } from "@/lib/session";
 import type { Checkup, Child } from "@/lib/types";
@@ -15,6 +15,10 @@ export default function CheckupsPage() {
   const [items, setItems] = useState<Checkup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [visitDate, setVisitDate] = useState(ymd(today()));
+  const [visitTime, setVisitTime] = useState("09:00");
+  const [saving, setSaving] = useState(false);
 
   const refresh = async () => {
     setError("");
@@ -45,6 +49,57 @@ export default function CheckupsPage() {
     Taro.navigateTo({ url: `/pages/checkup/index?id=${id}&childId=${child.id}` });
   };
 
+  const nextAt = child?.nextVisitAt ? new Date(child.nextVisitAt) : null;
+
+  const visitDays = (at: Date) => {
+    const diff = calendarDaysBetween(at, today());
+    if (diff === 0) return "就是今天";
+    return diff > 0 ? `还有 ${diff} 天` : `已过 ${-diff} 天`;
+  };
+
+  const startEdit = () => {
+    if (!child) return;
+    const at = nextAt && !Number.isNaN(nextAt.getTime()) ? nextAt : null;
+    setVisitDate(at ? ymd(at) : ymd(today()));
+    setVisitTime(at ? formatTime(at) : "09:00");
+    setEditing(true);
+  };
+
+  const saveVisit = async () => {
+    if (!child) return;
+    const at = new Date(`${visitDate}T${visitTime}:00`);
+    if (Number.isNaN(at.getTime())) {
+      Taro.showToast({ title: "请选择有效的时间", icon: "none" });
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await api.updateChild(child.id, { nextVisitAt: at.toISOString() });
+      setChild(result.child);
+      setEditing(false);
+      Taro.showToast({ title: "已记录下次就医时间", icon: "success" });
+    } catch (err) {
+      Taro.showToast({ title: messageFor(err), icon: "none" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clearVisit = async () => {
+    if (!child) return;
+    setSaving(true);
+    try {
+      const result = await api.updateChild(child.id, { nextVisitAt: null });
+      setChild(result.child);
+      setEditing(false);
+      Taro.showToast({ title: "已清除", icon: "success" });
+    } catch (err) {
+      Taro.showToast({ title: messageFor(err), icon: "none" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <View className="page">
@@ -59,6 +114,62 @@ export default function CheckupsPage() {
         <Text className="checkups-title">{child ? `${child.name} 的复诊记录` : "复诊记录"}</Text>
         <Text className="muted checkups-count">共 {items.length} 次</Text>
       </View>
+
+      {child ? (
+        <View className={`card visit-card${nextAt ? " visit-set" : ""}`}>
+          {editing ? (
+            <View>
+              <View className="visit-row">
+                <View className="visit-slot">
+                  <Picker mode="date" value={visitDate} start={ymd(today())} onChange={(event) => setVisitDate(String(event.detail.value))}>
+                    <View className="visit-picker">
+                      <Text className="visit-caption">日期</Text>
+                      <Text className="visit-value tnum">
+                        {formatMonthDay(new Date(visitDate))} {formatWeekday(new Date(visitDate))}
+                      </Text>
+                    </View>
+                  </Picker>
+                </View>
+                <View className="visit-slot">
+                  <Picker mode="time" value={visitTime} onChange={(event) => setVisitTime(String(event.detail.value))}>
+                    <View className="visit-picker">
+                      <Text className="visit-caption">时间</Text>
+                      <Text className="visit-value tnum">{visitTime}</Text>
+                    </View>
+                  </Picker>
+                </View>
+              </View>
+              <View className="visit-actions">
+                {nextAt ? (
+                  <Button className="btn btn-sm btn-ghost" disabled={saving} onClick={clearVisit}>
+                    清除
+                  </Button>
+                ) : null}
+                <Button className="btn btn-sm" disabled={saving} onClick={() => setEditing(false)}>
+                  取消
+                </Button>
+                <Button className="btn btn-sm btn-primary" disabled={saving} onClick={saveVisit}>
+                  {saving ? "保存中…" : "保存"}
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <View className="visit-view" onClick={startEdit}>
+              <View className="grow">
+                <Text className="visit-caption">下次就医</Text>
+                {nextAt ? (
+                  <Text className="visit-value tnum">
+                    {formatMonthDay(nextAt)} {formatWeekday(nextAt)} {formatTime(nextAt)}
+                  </Text>
+                ) : (
+                  <Text className="visit-empty">还没有安排，点这里记录</Text>
+                )}
+              </View>
+              {nextAt ? <Text className="visit-days">{visitDays(nextAt)}</Text> : <Text className="visit-add">＋</Text>}
+            </View>
+          )}
+        </View>
+      ) : null}
 
       <View className="new-checkup" onClick={openNew}>
         <Text className="new-checkup-title">＋ 记录一次检查</Text>

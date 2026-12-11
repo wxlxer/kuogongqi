@@ -70,6 +70,17 @@ export function validateTimestamp(raw) {
   return new Date(ms).toISOString();
 }
 
+// 下次就医计划时间：落在未来，最长 5 年。
+export function validatePlanTime(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw !== 'string') throw new AppError('invalid_time', 400);
+  const ms = Date.parse(raw);
+  const min = Date.UTC(2000, 0, 1);
+  const max = Date.now() + 5 * 365 * 24 * 60 * 60 * 1000;
+  if (!Number.isFinite(ms) || ms < min || ms > max) throw new AppError('invalid_time', 400);
+  return new Date(ms).toISOString();
+}
+
 export function validateNotches(raw) {
   if (!Number.isInteger(raw) || raw < 1 || raw > NOTCHES_MAX) throw new AppError('invalid_notches', 400);
   return raw;

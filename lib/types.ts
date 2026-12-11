@@ -11,6 +11,7 @@ export type Child = {
   name: string;
   upperStartedOn: string | null;
   lowerStartedOn: string | null;
+  nextVisitAt: string | null;
   intervalDays: number;
   upperStep: number;
   lowerStep: number;
