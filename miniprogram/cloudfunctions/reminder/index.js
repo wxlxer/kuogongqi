@@ -8,7 +8,7 @@ const db = cloud.database();
 const TEMPLATE_ID = 'vQDidj-7pTGka54cJG80InWvJFMK-6YdEX1vEmScAVo';
 // 模板关键词 = 任务说明 / 姓名 / 提醒内容 / 备注。
 // 如果公众平台模板详情里的字段名不是这四个，改这里即可。
-const FIELDS = { task: 'thing1', name: 'name1', content: 'thing2', note: 'thing3' };
+const FIELDS = { task: 'thing5', name: 'name6', content: 'thing21', note: 'thing10' };
 const PAGE = 'pages/index/index';
 // 未发布时用 'developer'（开发版）或 'trial'（体验版）；正式发布后改成 'formal'。
 const MINIPROGRAM_STATE = 'developer';
@@ -108,9 +108,14 @@ async function listSubscribers(childId) {
   }
 }
 
+const maskOpenid = (value) => {
+  const text = String(value || '');
+  return text.length > 8 ? `${text.slice(0, 4)}***${text.slice(-4)}` : text;
+};
+
 exports.main = async () => {
   const todayNum = todayDayNumber();
-  const summary = { sent: 0, failed: 0 };
+  const summary = { sent: 0, failed: 0, details: [] };
   const children = await listChildren();
 
   for (const child of children) {
@@ -137,7 +142,7 @@ exports.main = async () => {
       if (subscriber.lastSentCycle === cycleKey) continue;
 
       try {
-        await cloud.openapi.subscribeMessage.send({
+        const result = await cloud.openapi.subscribeMessage.send({
           touser: subscriber.openid,
           templateId: TEMPLATE_ID,
           page: PAGE,
@@ -150,18 +155,33 @@ exports.main = async () => {
             [FIELDS.note]: { value: message.note },
           },
         });
+        const errCode = Number(result && result.errCode) || 0;
+        if (errCode !== 0) {
+          const failure = new Error(`errCode ${errCode}: ${(result && result.errMsg) || ''}`);
+          failure.errCode = errCode;
+          throw failure;
+        }
+        const remaining = Math.max(0, Number(subscriber.remaining) - 1);
         await db.collection('reminders').doc(subscriber._id).update({
           data: {
-            remaining: Number(subscriber.remaining) - 1,
+            remaining,
             lastSentCycle: cycleKey,
             lastSentAt: new Date().toISOString(),
           },
         });
         summary.sent += 1;
+        summary.details.push({ childId: child._id, openid: maskOpenid(subscriber.openid), errCode: 0, remaining });
       } catch (error) {
         summary.failed += 1;
-        console.error('[reminder] 发送失败', child._id, subscriber.openid, error && (error.errCode || error.message || error));
-        if (error && error.errCode === 43101) {
+        const errCode = (error && error.errCode) || -1;
+        summary.details.push({
+          childId: child._id,
+          openid: maskOpenid(subscriber.openid),
+          errCode,
+          message: String((error && (error.errMsg || error.message)) || error),
+        });
+        console.error('[reminder] 发送失败', child._id, maskOpenid(subscriber.openid), errCode, error && (error.errMsg || error.message || error));
+        if (errCode === 43101) {
           await db.collection('reminders').doc(subscriber._id).update({ data: { remaining: 0 } }).catch(() => {});
         }
       }
