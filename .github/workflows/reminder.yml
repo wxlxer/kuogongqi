@@ -2,8 +2,7 @@ name: 扩弓记到期提醒
 
 on:
   schedule:
-    # UTC 01:00 = 北京时间 09:00。GitHub 定时可能有几分钟延迟。
-    - cron: "0 1 * * *"
+    - cron: "0 1 * * *" # UTC 01:00 = 北京时间 09:00；GitHub 定时可能有几分钟延迟
   workflow_dispatch:
 
 permissions: {}
