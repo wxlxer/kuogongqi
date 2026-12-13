@@ -274,7 +274,7 @@ export function SettingsScreen({
       setNotify(res.wxpusher);
       setNotifyUid("");
       if (res.test?.ok) {
-        toast.success("已绑定微信提醒，测试消息已发送");
+        toast.success("已绑定微信提醒，测试消息已提交，请到 WxPusher App 或微信 ClawBot 查看");
       } else {
         toast.error(`已保存，但测试发送失败：${messageFor(new RequestError(res.test?.error ?? "notify_failed"))}`);
       }
@@ -289,7 +289,7 @@ export function SettingsScreen({
     setNotifyTesting(true);
     try {
       await api.testWxpusher();
-      toast.success("测试消息已发送，请到微信查看");
+      toast.success("测试消息已提交，请到 WxPusher App 或微信 ClawBot 查看");
     } catch (err) {
       toast.error(messageFor(err));
     } finally {
@@ -447,16 +447,27 @@ export function SettingsScreen({
           </Badge>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          到期当天早上 9 点由 GitHub 定时任务把提醒推到微信。先点
-          <a
-            className="mx-1 font-medium text-primary underline underline-offset-2"
-            href="https://wxpusher.zjiecode.com/api/s/TXTFDT"
-            target="_blank"
-            rel="noreferrer"
-          >
-            订阅链接
-          </a>
-          关注公众号（会自动回复你的 UID），再把 UID 粘贴到下方保存即可。
+          到期当天早上 9 点自动提醒。微信官方已停止公众号直接推送，按下面两步设置：
+        </p>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground">
+          <li>
+            点
+            <a
+              className="mx-1 font-medium text-primary underline underline-offset-2"
+              href="https://wxpusher.zjiecode.com/api/s/TXTFDT"
+              target="_blank"
+              rel="noreferrer"
+            >
+              订阅链接
+            </a>
+            关注公众号，在公众号菜单「我的 → 我的 UID」复制 UID，粘贴到下方保存即可绑定。
+          </li>
+          <li>
+            想直接在微信里收到：安装 WxPusher App 并用微信登录，在「我的 → 推送渠道」绑定「微信 ClawBot」。不绑定也可以在 App 里收到手机通知。
+          </li>
+        </ol>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          微信 ClawBot 渠道每 24 小时最多接收 10 条，用完后在微信里回复任意消息即可恢复。
         </p>
         {notify?.enabled ? (
           <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
