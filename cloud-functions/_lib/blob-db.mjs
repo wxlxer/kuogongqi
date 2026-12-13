@@ -5,6 +5,7 @@ const STATE_VERSION = 1;
 const TABLE_NAMES = [
   'users', 'sessions', 'auth_limiter', 'children',
   'child_members', 'child_invites', 'adjustments', 'checkups', 'photos',
+  'notify_targets',
 ];
 
 const emptyTables = () => Object.fromEntries(TABLE_NAMES.map((name) => [name, []]));

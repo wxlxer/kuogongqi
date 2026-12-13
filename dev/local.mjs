@@ -72,6 +72,7 @@ export async function createMemoryRuntime() {
     users: [], sessions: [], auth_limiter: [], children: [],
     child_members: [], child_invites: [],
     adjustments: [], checkups: [], photos: [],
+    notify_targets: [],
   };
   const objects = new Map();
   const signatures = new Map();
@@ -223,6 +224,7 @@ if (isMain) {
     db: runtime.db,
     storage: runtime.storage,
     origin: '',
+    cronSecret: () => process.env.CRON_SECRET || 'local-cron-secret',
   }));
   process.env.RECORDS_LOCAL_API = backend.origin;
   const vite = await import('vite');

@@ -23,6 +23,21 @@ CREATE TABLE app.auth_limiter (
   attempt_count integer NOT NULL
 );
 
+-- 微信提醒（PushPlus）：token 只存服务端，接口只返回脱敏提示。
+CREATE TABLE app.notify_targets (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  kind text NOT NULL,
+  token text,
+  enabled integer NOT NULL,
+  last_sent_on text,
+  last_sent_cycle text,
+  last_sent_at timestamptz,
+  created_at timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX notify_targets_user_kind_idx ON app.notify_targets (user_id, kind);
+
 CREATE TABLE app.children (
   id uuid PRIMARY KEY,
   owner_id uuid NOT NULL,

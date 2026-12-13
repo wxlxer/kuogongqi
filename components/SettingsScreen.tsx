@@ -6,9 +6,11 @@ import {
   Download,
   Loader2,
   LogOut,
+  MessageCircle,
   Pencil,
   Plus,
   QrCode,
+  Send,
   Smartphone,
   Users,
 } from "lucide-react";
@@ -29,9 +31,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, messageFor } from "@/lib/api";
+import { api, messageFor, RequestError } from "@/lib/api";
 import { formatMonthDay, parseYmd, today, ymd } from "@/lib/dates";
-import type { Child, User } from "@/lib/types";
+import type { Child, User, WechatNotify } from "@/lib/types";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -240,6 +242,73 @@ export function SettingsScreen({
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [notify, setNotify] = useState<WechatNotify | null>(null);
+  const [notifyToken, setNotifyToken] = useState("");
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyTesting, setNotifyTesting] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .notifyStatus()
+      .then((res) => {
+        if (live) setNotify(res?.pushplus ?? { enabled: false, hint: null });
+      })
+      .catch(() => {
+        if (live) setNotify({ enabled: false, hint: null });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function saveNotify() {
+    const token = notifyToken.trim();
+    if (!token) {
+      toast.error("请先粘贴 PushPlus Token");
+      return;
+    }
+    setNotifyBusy(true);
+    try {
+      const res = await api.setPushplus(token);
+      setNotify(res.pushplus);
+      setNotifyToken("");
+      if (res.test?.ok) {
+        toast.success("已绑定微信提醒，测试消息已发送");
+      } else {
+        toast.error(`已保存，但测试发送失败：${messageFor(new RequestError(res.test?.error ?? "notify_failed"))}`);
+      }
+    } catch (err) {
+      toast.error(messageFor(err));
+    } finally {
+      setNotifyBusy(false);
+    }
+  }
+
+  async function testNotify() {
+    setNotifyTesting(true);
+    try {
+      await api.testPushplus();
+      toast.success("测试消息已发送，请到微信查看");
+    } catch (err) {
+      toast.error(messageFor(err));
+    } finally {
+      setNotifyTesting(false);
+    }
+  }
+
+  async function clearNotify() {
+    setNotifyBusy(true);
+    try {
+      const res = await api.setPushplus(null);
+      setNotify(res.pushplus);
+      toast.success("已解绑微信提醒");
+    } catch (err) {
+      toast.error(messageFor(err));
+    } finally {
+      setNotifyBusy(false);
+    }
+  }
 
   useEffect(() => {
     function onPrompt(event: Event) {
@@ -365,6 +434,62 @@ export function SettingsScreen({
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="rounded-2xl border bg-card p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <MessageCircle className="size-4" />
+            微信提醒
+          </h2>
+          <Badge variant={notify?.enabled ? "secondary" : "outline"}>
+            {notify?.enabled ? "已绑定" : "未绑定"}
+          </Badge>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          到期当天把提醒发到微信：微信打开 pushplus.plus，扫码登录并复制 Token，粘贴到下方保存即可。
+        </p>
+        {notify?.enabled ? (
+          <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            当前 Token：{notify.hint} · 每个调整周期只提醒一次
+          </p>
+        ) : null}
+        <div className="mt-3 flex flex-col gap-2">
+          <Label htmlFor="pushplusToken" className="text-xs">
+            PushPlus Token
+          </Label>
+          <Input
+            id="pushplusToken"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={notify?.enabled ? "粘贴新 Token 以更换" : "粘贴 pushplus.plus 个人中心的 Token"}
+            value={notifyToken}
+            onChange={(event) => setNotifyToken(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button className="flex-1" onClick={saveNotify} disabled={notifyBusy || !notifyToken.trim()}>
+              {notifyBusy ? <Loader2 className="animate-spin" /> : <Send />}
+              {notify?.enabled ? "更新绑定" : "保存并测试"}
+            </Button>
+            {notify?.enabled ? (
+              <Button variant="outline" onClick={testNotify} disabled={notifyTesting}>
+                {notifyTesting ? <Loader2 className="animate-spin" /> : null}
+                发送测试
+              </Button>
+            ) : null}
+          </div>
+          {notify?.enabled ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start px-0 text-muted-foreground"
+              onClick={clearNotify}
+              disabled={notifyBusy}
+            >
+              解绑微信提醒
+            </Button>
+          ) : null}
+        </div>
       </section>
 
       <section className="rounded-2xl border bg-card p-4 shadow-sm">

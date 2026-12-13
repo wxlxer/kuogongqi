@@ -5,9 +5,15 @@ import { createEdgeHandler } from '../_lib/edge-handler.mjs';
 
 const store = getStore({ name: 'kuogongqi', consistency: 'strong' });
 let configuredOrigin = '';
-const handle = createEdgeHandler({ store, origin: () => configuredOrigin });
+let configuredCronSecret = '';
+const handle = createEdgeHandler({
+  store,
+  origin: () => configuredOrigin,
+  cronSecret: () => configuredCronSecret,
+});
 
 export async function onRequest(context) {
   configuredOrigin = context?.env?.APP_ORIGIN ?? '';
+  configuredCronSecret = context?.env?.CRON_SECRET ?? '';
   return handle(context.request);
 }

@@ -10,6 +10,8 @@ import { hashPassword, verifyPassword, verifyPasswordAgainstDummy } from './pass
 import { SESSION_TTL_MS, clearSessionCookie, createSession, revokeSession, sessionCookie, validateSession } from './sessions.mjs';
 import { consume } from './limiter.mjs';
 import { verifyUploadedObject } from './storage-validation.mjs';
+import { maskToken, sendPushplus } from './pushplus.mjs';
+import { runDailyReminders } from './reminders.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -18,6 +20,7 @@ const PHOTOS_PER_CHECKUP_MAX = 12;
 const ADJUSTMENT_LIMIT = 300;
 const CHECKUP_LIMIT = 60;
 const PHOTO_LIMIT = 600;
+const PUSHPLUS_TOKEN_RE = /^[A-Za-z0-9_-]{8,128}$/;
 
 const CHILD_COLUMNS = 'id,owner_id,name,upper_started_on,lower_started_on,next_visit_at,interval_days,upper_step,lower_step,created_at';
 const ADJUSTMENT_COLUMNS = 'id,child_id,jaw,occurred_at,notches,note,created_at';
@@ -619,9 +622,118 @@ async function acceptInvite(db, request, code) {
   return json({ child: childOut(child) });
 }
 
-async function route(db, storage, request, origin) {
-  requireTrustedOrigin(request, origin);
+// 微信提醒：PushPlus Token 只进库、只回脱敏提示，测试发送当场验证通道。
+async function findNotifyTarget(db, userId) {
+  return rows(await db.from('notify_targets')
+    .select('id,user_id,kind,token,enabled,last_sent_on,last_sent_cycle,last_sent_at,created_at')
+    .eq('user_id', userId).eq('kind', 'pushplus').limit(1));
+}
+
+function notifyState(row) {
+  const active = Boolean(row) && row.enabled === 1 && typeof row.token === 'string' && row.token.length > 0;
+  return { enabled: active, hint: active ? maskToken(row.token) : null };
+}
+
+async function notifyStatus(db, request) {
+  const session = await requireSession(db, request);
+  const found = await findNotifyTarget(db, session.userId);
+  return json({ pushplus: notifyState(found[0]) });
+}
+
+const TEST_MESSAGE = {
+  title: '扩弓记 · 微信提醒已连接',
+  content: '测试消息：微信提醒通道正常。\n\n到期当天会在这里提醒上颌 / 下颌该加几格，以及临近的复诊时间。',
+  template: 'markdown',
+};
+
+async function savePushplus(db, request) {
+  const session = await requireSession(db, request);
+  const limit = await consume(db, 'notify', session.userId);
+  if (!limit.allowed) return errorJson('rate_limited', 429, retryAfter(limit));
+  const body = await readJson(request);
+  const raw = body?.token;
+  const found = await findNotifyTarget(db, session.userId);
+
+  if (raw == null || raw === '') {
+    if (found.length === 1) {
+      await db.from('notify_targets')
+        .update({ token: null, enabled: 0, last_sent_on: null, last_sent_cycle: null })
+        .eq('id', found[0].id).select('id');
+    }
+    return json({ pushplus: { enabled: false, hint: null }, test: null });
+  }
+
+  if (typeof raw !== 'string') throw new AppError('invalid_token', 400);
+  const token = raw.trim();
+  if (!PUSHPLUS_TOKEN_RE.test(token)) throw new AppError('invalid_token', 400);
+
+  if (found.length === 1) {
+    const updated = rows(await db.from('notify_targets').update({ token, enabled: 1 })
+      .eq('id', found[0].id).select('id'));
+    if (updated.length !== 1) throw new AppError('write_conflict', 409);
+  } else {
+    const created = rows(await db.from('notify_targets').insertIfAbsent({
+      id: crypto.randomUUID(),
+      user_id: session.userId,
+      kind: 'pushplus',
+      token,
+      enabled: 1,
+      last_sent_on: null,
+      last_sent_cycle: null,
+      last_sent_at: null,
+      created_at: new Date().toISOString(),
+    }, { onConflict: 'id' }).select('id'));
+    if (created.length !== 1) throw new AppError('write_conflict', 409);
+  }
+
+  let test = { ok: true };
+  try {
+    await sendPushplus(token, TEST_MESSAGE);
+  } catch (error) {
+    test = { ok: false, error: typeof error?.code === 'string' ? error.code : 'notify_failed' };
+  }
+  return json({ pushplus: { enabled: true, hint: maskToken(token) }, test });
+}
+
+async function testPushplus(db, request) {
+  const session = await requireSession(db, request);
+  const limit = await consume(db, 'notify_test', session.userId);
+  if (!limit.allowed) return errorJson('rate_limited', 429, retryAfter(limit));
+  const found = await findNotifyTarget(db, session.userId);
+  if (!notifyState(found[0]).enabled) throw new AppError('notify_not_configured', 404);
+  try {
+    await sendPushplus(found[0].token, TEST_MESSAGE);
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : 'notify_failed';
+    return errorJson(code, code === 'notify_unavailable' ? 503 : 502);
+  }
+  return json({ ok: true });
+}
+
+function safeEqual(left, right) {
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let index = 0; index < left.length; index += 1) diff |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return diff === 0;
+}
+
+// 定时任务入口：外部 cron 带 CRON_SECRET 调用，不走浏览器同源校验。
+async function remindRun(db, request, origin, cronSecret) {
+  if (!cronSecret) return errorJson('cron_not_configured', 503);
+  const provided = request.headers.get('x-cron-secret') ?? new URL(request.url).searchParams.get('key') ?? '';
+  if (!provided || !safeEqual(String(provided), String(cronSecret))) return errorJson('forbidden', 403);
+  return json(await runDailyReminders({ db, origin }));
+}
+
+async function route(db, storage, request, origin, cronSecret) {
   const path = applicationPath(request);
+
+  // 定时任务由外部 cron 触发，没有浏览器 Origin，先于同源校验处理。
+  if (path === '/api/reminders/run' && (request.method === 'POST' || request.method === 'GET')) {
+    return remindRun(db, request, origin, cronSecret);
+  }
+
+  requireTrustedOrigin(request, origin);
 
   if (path === '/api/health' && request.method === 'GET') return json({ ok: true });
   if (path === '/api/register' && request.method === 'POST') return register(db, request);
@@ -630,6 +742,9 @@ async function route(db, storage, request, origin) {
 
   if (path === '/api/bootstrap' && request.method === 'GET') return bootstrap(db, request);
   if (path === '/api/children' && request.method === 'POST') return createChild(db, request);
+  if (path === '/api/notify' && request.method === 'GET') return notifyStatus(db, request);
+  if (path === '/api/notify/pushplus' && request.method === 'PUT') return savePushplus(db, request);
+  if (path === '/api/notify/pushplus/test' && request.method === 'POST') return testPushplus(db, request);
 
   const childMatch = path.match(/^\/api\/children\/([0-9a-f-]{36})(\/records|\/invite)?$/);
   if (childMatch && childMatch[2] === '/records' && request.method === 'GET') return childRecords(db, request, childMatch[1]);
@@ -664,10 +779,12 @@ async function route(db, storage, request, origin) {
 }
 
 // 依赖注入只用于本地测试；ctx 只用于取 request，不使用其中的平台身份。
-export function createApplication({ db, storage, origin = '' }) {
+export function createApplication({ db, storage, origin = '', cronSecret = '' }) {
   return async function handle(ctx) {
     try {
-      return await route(db, storage, ctx.request, typeof origin === 'function' ? origin() : origin);
+      const configuredOrigin = typeof origin === 'function' ? origin() : origin;
+      const configuredSecret = typeof cronSecret === 'function' ? cronSecret() : cronSecret;
+      return await route(db, storage, ctx.request, configuredOrigin, configuredSecret);
     } catch (error) {
       if (error instanceof SessionRequired || error?.name === 'SessionRequired') return unauthorized(error.state, ctx.request);
       // 打包器可能复制模块，跨文件的 AppError 不再是同一个类；按形状识别。

@@ -50,3 +50,8 @@ export type Records = {
   adjustments: Adjustment[];
   checkups: Checkup[];
 };
+
+export type WechatNotify = {
+  enabled: boolean;
+  hint: string | null;
+};
