@@ -447,7 +447,7 @@ export function SettingsScreen({
           </Badge>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          到期当天把提醒发到微信：微信打开 pushplus.plus，扫码登录并复制 Token，粘贴到下方保存即可。
+          到期当天早上 9 点自动把提醒推到微信（GitHub 定时任务触发）：微信打开 pushplus.plus，扫码登录并复制 Token，粘贴到下方保存即可。
         </p>
         {notify?.enabled ? (
           <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
