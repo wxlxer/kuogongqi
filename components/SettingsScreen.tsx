@@ -6,7 +6,7 @@ import {
   Download,
   Loader2,
   LogOut,
-  MessageCircle,
+  Mail,
   Pencil,
   Plus,
   QrCode,
@@ -31,9 +31,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, messageFor, RequestError } from "@/lib/api";
+import { api, messageFor } from "@/lib/api";
 import { formatMonthDay, parseYmd, today, ymd } from "@/lib/dates";
-import type { Child, User, WechatNotify } from "@/lib/types";
+import type { Child, EmailNotify, User } from "@/lib/types";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -242,17 +242,16 @@ export function SettingsScreen({
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [notify, setNotify] = useState<WechatNotify | null>(null);
-  const [notifyUid, setNotifyUid] = useState("");
+  const [notify, setNotify] = useState<EmailNotify | null>(null);
+  const [notifyEmail, setNotifyEmail] = useState("");
   const [notifyBusy, setNotifyBusy] = useState(false);
-  const [notifyTesting, setNotifyTesting] = useState(false);
 
   useEffect(() => {
     let live = true;
     api
       .notifyStatus()
       .then((res) => {
-        if (live) setNotify(res?.wxpusher ?? { enabled: false, hint: null });
+        if (live) setNotify(res?.email ?? { enabled: false, hint: null });
       })
       .catch(() => {
         if (live) setNotify({ enabled: false, hint: null });
@@ -263,21 +262,17 @@ export function SettingsScreen({
   }, []);
 
   async function saveNotify() {
-    const uid = notifyUid.trim();
-    if (!uid) {
-      toast.error("请先粘贴 WxPusher UID");
+    const email = notifyEmail.trim();
+    if (!email) {
+      toast.error("请先填写接收邮箱");
       return;
     }
     setNotifyBusy(true);
     try {
-      const res = await api.setWxpusher(uid);
-      setNotify(res.wxpusher);
-      setNotifyUid("");
-      if (res.test?.ok) {
-        toast.success("已绑定微信提醒，测试消息已提交，请到 WxPusher App 或微信 ClawBot 查看");
-      } else {
-        toast.error(`已保存，但测试发送失败：${messageFor(new RequestError(res.test?.error ?? "notify_failed"))}`);
-      }
+      const res = await api.setEmail(email);
+      setNotify(res.email);
+      setNotifyEmail("");
+      toast.success("已绑定邮箱提醒，到期当天早上 9 点发送到该邮箱");
     } catch (err) {
       toast.error(messageFor(err));
     } finally {
@@ -285,24 +280,12 @@ export function SettingsScreen({
     }
   }
 
-  async function testNotify() {
-    setNotifyTesting(true);
-    try {
-      await api.testWxpusher();
-      toast.success("测试消息已提交，请到 WxPusher App 或微信 ClawBot 查看");
-    } catch (err) {
-      toast.error(messageFor(err));
-    } finally {
-      setNotifyTesting(false);
-    }
-  }
-
   async function clearNotify() {
     setNotifyBusy(true);
     try {
-      const res = await api.setWxpusher(null);
-      setNotify(res.wxpusher);
-      toast.success("已解绑微信提醒");
+      const res = await api.setEmail(null);
+      setNotify(res.email);
+      toast.success("已解绑邮箱提醒");
     } catch (err) {
       toast.error(messageFor(err));
     } finally {
@@ -439,76 +422,52 @@ export function SettingsScreen({
       <section className="rounded-2xl border bg-card p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <MessageCircle className="size-4" />
-            微信提醒
+            <Mail className="size-4" />
+            邮箱提醒
           </h2>
           <Badge variant={notify?.enabled ? "secondary" : "outline"}>
             {notify?.enabled ? "已绑定" : "未绑定"}
           </Badge>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          到期当天早上 9 点自动提醒。微信官方已停止公众号直接推送，按下面两步设置：
+          到期当天早上 9 点自动发一封邮件，列出上颌 / 下颌该加几格，以及临近的复诊时间。
         </p>
-        <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground">
-          <li>
-            点
-            <a
-              className="mx-1 font-medium text-primary underline underline-offset-2"
-              href="https://wxpusher.zjiecode.com/api/s/TXTFDT"
-              target="_blank"
-              rel="noreferrer"
-            >
-              订阅链接
-            </a>
-            关注公众号，在公众号菜单「我的 → 我的 UID」复制 UID，粘贴到下方保存即可绑定。
-          </li>
-          <li>
-            想直接在微信里收到：安装 WxPusher App 并用微信登录，在「我的 → 推送渠道」绑定「微信 ClawBot」。不绑定也可以在 App 里收到手机通知。
-          </li>
-        </ol>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          微信 ClawBot 渠道每 24 小时最多接收 10 条，用完后在微信里回复任意消息即可恢复。
+          第一次收到的邮件可能落在垃圾 / 广告邮件里，点一下「非垃圾邮件」以后就会正常送达。家人在微信里关注「QQ邮箱提醒」公众号，邮件到达也会推到微信。
         </p>
         {notify?.enabled ? (
           <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            当前 UID：{notify.hint} · 每个调整周期只提醒一次
+            接收邮箱：{notify.hint} · 每个调整周期只提醒一次
           </p>
         ) : null}
         <div className="mt-3 flex flex-col gap-2">
-          <Label htmlFor="wxpusherUid" className="text-xs">
-            WxPusher UID
+          <Label htmlFor="notifyEmail" className="text-xs">
+            接收邮箱
           </Label>
           <Input
-            id="wxpusherUid"
-            autoComplete="off"
+            id="notifyEmail"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
             spellCheck={false}
-            placeholder={notify?.enabled ? "粘贴新 UID 以更换" : "粘贴公众号回复的 UID_ 开头字符串"}
-            value={notifyUid}
-            onChange={(event) => setNotifyUid(event.target.value)}
+            placeholder={notify?.enabled ? "输入新邮箱以更换" : "you@qq.com"}
+            value={notifyEmail}
+            onChange={(event) => setNotifyEmail(event.target.value)}
           />
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={saveNotify} disabled={notifyBusy || !notifyUid.trim()}>
+            <Button className="flex-1" onClick={saveNotify} disabled={notifyBusy || !notifyEmail.trim()}>
               {notifyBusy ? <Loader2 className="animate-spin" /> : <Send />}
-              {notify?.enabled ? "更新绑定" : "保存并测试"}
+              {notify?.enabled ? "更新绑定" : "保存绑定"}
             </Button>
             {notify?.enabled ? (
-              <Button variant="outline" onClick={testNotify} disabled={notifyTesting}>
-                {notifyTesting ? <Loader2 className="animate-spin" /> : null}
-                发送测试
+              <Button variant="outline" onClick={clearNotify} disabled={notifyBusy}>
+                解绑
               </Button>
             ) : null}
           </div>
-          {notify?.enabled ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="self-start px-0 text-muted-foreground"
-              onClick={clearNotify}
-              disabled={notifyBusy}
-            >
-              解绑微信提醒
-            </Button>
-          ) : null}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            邮件由每天的定时任务统一发送，保存后即生效；想立刻确认，可让管理员在 GitHub 仓库 Actions 里手动运行一次「扩弓记到期提醒」。
+          </p>
         </div>
       </section>
 

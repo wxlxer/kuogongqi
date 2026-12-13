@@ -225,7 +225,6 @@ if (isMain) {
     storage: runtime.storage,
     origin: '',
     cronSecret: () => process.env.CRON_SECRET || 'local-cron-secret',
-    wxpusherToken: () => process.env.WXPUSHER_APP_TOKEN || '',
   }));
   process.env.RECORDS_LOCAL_API = backend.origin;
   const vite = await import('vite');

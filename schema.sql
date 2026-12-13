@@ -23,7 +23,8 @@ CREATE TABLE app.auth_limiter (
   attempt_count integer NOT NULL
 );
 
--- 微信提醒（WxPusher）：token 列存用户 UID，只存服务端，接口只返回脱敏提示。
+-- 提醒接收目标（kind='email'，token 列存邮箱地址），只存服务端，接口只返回脱敏提示。
+-- 邮件由 GitHub Actions 用发件邮箱发出：run 只读返回待发列表，发送成功后 ack 回写 last_sent_*。
 CREATE TABLE app.notify_targets (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL,

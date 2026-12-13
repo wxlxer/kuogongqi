@@ -1,12 +1,14 @@
 // 每日到期提醒：与小程序 reminder 云函数同一套判定（间隔、步数、按颌取最近一次调整），
 // 每个接收人每天最多一条；同一周期的（孩子 + 颌 + 到期日）不重复发送。
-// 推送走 WxPusher（发到个人微信），appToken 由调用方从服务端环境变量传入。
+// EdgeOne 运行环境不能直连 SMTP：这里只收集「今天该发的邮件」，由 GitHub Actions
+// 用发件邮箱发送后回调 ack 才记为已发；发送失败不进 ack，下次运行会重试。
 import { rows } from './http.mjs';
-import { sendWxpusher } from './wxpusher.mjs';
+import { isUuid } from './validate.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TZ_OFFSET = 8 * 60 * 60 * 1000;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
 const pad = (value) => String(value).padStart(2, '0');
 
@@ -29,6 +31,16 @@ function isoTimestampDayNumber(value) {
   const time = Date.parse(String(value));
   if (Number.isNaN(time)) return null;
   return Math.floor((time + TZ_OFFSET) / DAY_MS);
+}
+
+export function maskEmail(value) {
+  const text = String(value ?? '');
+  const at = text.lastIndexOf('@');
+  if (at <= 0) return '****';
+  const local = text.slice(0, at);
+  const domain = text.slice(at + 1);
+  const shown = local.slice(0, Math.min(2, Math.max(0, local.length - 1)));
+  return `${shown}***@${domain}`;
 }
 
 function dueFor(child, adjustments, jaw, todayNum) {
@@ -92,14 +104,15 @@ function buildDigest(blocks, origin, todayNum) {
 
 const shortId = (value) => (typeof value === 'string' && value.length > 8 ? value.slice(0, 8) : String(value ?? ''));
 
-export async function runDailyReminders({ db, origin = '', wxpusherToken = '', now = Date.now() }) {
+// 只读：返回今天要发的邮件列表，不改任何状态。
+export async function collectDailyReminders({ db, origin = '', now = Date.now() }) {
   const todayNum = todayDayNumber(now);
   const todayYmd = ymdFromDayNumber(todayNum);
-  const summary = { date: todayYmd, sent: 0, failed: 0, skipped: 0, details: [] };
+  const summary = { date: todayYmd, pending: [], skipped: 0, failed: 0, details: [] };
 
   const targets = rows(await db.from('notify_targets')
     .select('id,user_id,kind,token,enabled,last_sent_on,last_sent_cycle')
-    .eq('kind', 'wxpusher').eq('enabled', 1).limit(100));
+    .eq('kind', 'email').eq('enabled', 1).limit(100));
   if (targets.length === 0) return summary;
 
   const children = rows(await db.from('children')
@@ -120,7 +133,12 @@ export async function runDailyReminders({ db, origin = '', wxpusherToken = '', n
   const memberIndex = new Set(members.map((item) => `${item.child_id}:${item.user_id}`));
 
   for (const target of targets) {
-    if (typeof target.token !== 'string' || target.token.length === 0) continue;
+    const to = typeof target.token === 'string' ? target.token.trim() : '';
+    if (!EMAIL_RE.test(to) || to.length > 254) {
+      summary.failed += 1;
+      summary.details.push({ user: shortId(target.user_id), ok: false, error: 'invalid_email' });
+      continue;
+    }
 
     const blocks = [];
     for (const child of children) {
@@ -147,26 +165,35 @@ export async function runDailyReminders({ db, origin = '', wxpusherToken = '', n
     }
 
     const message = buildDigest(blocks, origin, todayNum);
-    try {
-      await sendWxpusher(wxpusherToken, target.token, message);
-      await db.from('notify_targets').update({
-        last_sent_on: todayYmd,
-        last_sent_cycle: cycleKey,
-        last_sent_at: new Date(now).toISOString(),
-      }).eq('id', target.id).select('id');
-      summary.sent += 1;
-      summary.details.push({ user: shortId(target.user_id), children: blocks.length, ok: true });
-    } catch (error) {
-      summary.failed += 1;
-      summary.details.push({
-        user: shortId(target.user_id),
-        children: blocks.length,
-        ok: false,
-        error: typeof error?.code === 'string' ? error.code : 'notify_failed',
-      });
-      if (globalThis.process?.env?.EDGE_DEBUG) console.error('[reminder]', target.id, error?.code ?? error);
-    }
+    summary.pending.push({
+      id: target.id,
+      to,
+      subject: message.title,
+      text: message.content,
+      day: todayYmd,
+      cycle: cycleKey,
+    });
+    summary.details.push({ user: shortId(target.user_id), children: blocks.length, to: maskEmail(to) });
   }
 
   return summary;
+}
+
+// 发送成功后回写：只信任 day/cycle 是本次 collect 下发的原值（cron 密钥保护）。
+export async function ackDailyReminders({ db, sent = [], now = Date.now() }) {
+  const at = new Date(now).toISOString();
+  let acked = 0;
+  const list = Array.isArray(sent) ? sent.slice(0, 100) : [];
+  for (const item of list) {
+    if (!isUuid(item?.id)) continue;
+    if (typeof item.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.day)) continue;
+    if (typeof item.cycle !== 'string' || item.cycle.length === 0 || item.cycle.length > 4000) continue;
+    const updated = rows(await db.from('notify_targets').update({
+      last_sent_on: item.day,
+      last_sent_cycle: item.cycle,
+      last_sent_at: at,
+    }).eq('id', item.id).select('id'));
+    if (updated.length === 1) acked += 1;
+  }
+  return { acked };
 }

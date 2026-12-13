@@ -4,10 +4,10 @@ import { createBlobDatabase } from './blob-db.mjs';
 import { createBlobStorage } from './blob-storage.mjs';
 import { serveMedia } from './media.mjs';
 
-export function createEdgeHandler({ store, origin = '', cronSecret = '', wxpusherToken = '' }) {
+export function createEdgeHandler({ store, origin = '', cronSecret = '' }) {
   const db = createBlobDatabase(store);
   const storage = createBlobStorage(store);
-  const app = createApplication({ db, storage, origin, cronSecret, wxpusherToken });
+  const app = createApplication({ db, storage, origin, cronSecret });
 
   return async function handle(request) {
     const pathname = new URL(request.url).pathname;

@@ -51,7 +51,7 @@ export type Records = {
   checkups: Checkup[];
 };
 
-export type WechatNotify = {
+export type EmailNotify = {
   enabled: boolean;
   hint: string | null;
 };

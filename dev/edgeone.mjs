@@ -24,7 +24,6 @@ export async function startEdgeBackend({ port = 0 } = {}) {
   const handle = createEdgeHandler({
     store,
     cronSecret: () => process.env.CRON_SECRET || 'local-cron-secret',
-    wxpusherToken: () => process.env.WXPUSHER_APP_TOKEN || '',
   });
 
   const server = createServer(async (incoming, outgoing) => {
