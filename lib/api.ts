@@ -149,6 +149,7 @@ const MESSAGES: Record<string, string> = {
   origin_forbidden: "请通过应用页面访问。",
   invalid_uid: "UID 无效或还未订阅，请通过订阅链接关注公众号后重新复制 UID。",
   notify_not_configured: "还没有绑定微信提醒。",
+  notify_token_missing: "服务端还没有配置推送 Token（EdgeOne 环境变量 WXPUSHER_APP_TOKEN），配置并重新部署后再试。",
   notify_app_token_invalid: "推送服务配置有误，请联系管理员检查 WXPUSHER_APP_TOKEN。",
   notify_unavailable: "微信推送服务暂时不可用，请稍后重试。",
   notify_failed: "微信推送失败，请重新订阅后再试。",

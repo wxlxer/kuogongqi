@@ -18,7 +18,7 @@ export function maskUid(uid) {
 }
 
 export async function sendWxpusher(appToken, uid, { title, content }) {
-  if (!appToken) throw new NotifyError('notify_not_configured');
+  if (!appToken) throw new NotifyError('notify_token_missing');
   let response;
   try {
     response = await fetch(ENDPOINT, {
