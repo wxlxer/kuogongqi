@@ -21,7 +21,11 @@ async function readBody(incoming) {
 
 export async function startEdgeBackend({ port = 0 } = {}) {
   const store = await createFileStore(edgeDataRoot());
-  const handle = createEdgeHandler({ store, cronSecret: () => process.env.CRON_SECRET || 'local-cron-secret' });
+  const handle = createEdgeHandler({
+    store,
+    cronSecret: () => process.env.CRON_SECRET || 'local-cron-secret',
+    wxpusherToken: () => process.env.WXPUSHER_APP_TOKEN || '',
+  });
 
   const server = createServer(async (incoming, outgoing) => {
     try {

@@ -243,7 +243,7 @@ export function SettingsScreen({
   const [installing, setInstalling] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [notify, setNotify] = useState<WechatNotify | null>(null);
-  const [notifyToken, setNotifyToken] = useState("");
+  const [notifyUid, setNotifyUid] = useState("");
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [notifyTesting, setNotifyTesting] = useState(false);
 
@@ -252,7 +252,7 @@ export function SettingsScreen({
     api
       .notifyStatus()
       .then((res) => {
-        if (live) setNotify(res?.pushplus ?? { enabled: false, hint: null });
+        if (live) setNotify(res?.wxpusher ?? { enabled: false, hint: null });
       })
       .catch(() => {
         if (live) setNotify({ enabled: false, hint: null });
@@ -263,16 +263,16 @@ export function SettingsScreen({
   }, []);
 
   async function saveNotify() {
-    const token = notifyToken.trim();
-    if (!token) {
-      toast.error("请先粘贴 PushPlus Token");
+    const uid = notifyUid.trim();
+    if (!uid) {
+      toast.error("请先粘贴 WxPusher UID");
       return;
     }
     setNotifyBusy(true);
     try {
-      const res = await api.setPushplus(token);
-      setNotify(res.pushplus);
-      setNotifyToken("");
+      const res = await api.setWxpusher(uid);
+      setNotify(res.wxpusher);
+      setNotifyUid("");
       if (res.test?.ok) {
         toast.success("已绑定微信提醒，测试消息已发送");
       } else {
@@ -288,7 +288,7 @@ export function SettingsScreen({
   async function testNotify() {
     setNotifyTesting(true);
     try {
-      await api.testPushplus();
+      await api.testWxpusher();
       toast.success("测试消息已发送，请到微信查看");
     } catch (err) {
       toast.error(messageFor(err));
@@ -300,8 +300,8 @@ export function SettingsScreen({
   async function clearNotify() {
     setNotifyBusy(true);
     try {
-      const res = await api.setPushplus(null);
-      setNotify(res.pushplus);
+      const res = await api.setWxpusher(null);
+      setNotify(res.wxpusher);
       toast.success("已解绑微信提醒");
     } catch (err) {
       toast.error(messageFor(err));
@@ -447,27 +447,36 @@ export function SettingsScreen({
           </Badge>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          到期当天早上 9 点自动把提醒推到微信（GitHub 定时任务触发）：微信打开 pushplus.plus，扫码登录并复制 Token，粘贴到下方保存即可。
+          到期当天早上 9 点由 GitHub 定时任务把提醒推到微信。先点
+          <a
+            className="mx-1 font-medium text-primary underline underline-offset-2"
+            href="https://wxpusher.zjiecode.com/api/s/TXTFDT"
+            target="_blank"
+            rel="noreferrer"
+          >
+            订阅链接
+          </a>
+          关注公众号（会自动回复你的 UID），再把 UID 粘贴到下方保存即可。
         </p>
         {notify?.enabled ? (
           <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            当前 Token：{notify.hint} · 每个调整周期只提醒一次
+            当前 UID：{notify.hint} · 每个调整周期只提醒一次
           </p>
         ) : null}
         <div className="mt-3 flex flex-col gap-2">
-          <Label htmlFor="pushplusToken" className="text-xs">
-            PushPlus Token
+          <Label htmlFor="wxpusherUid" className="text-xs">
+            WxPusher UID
           </Label>
           <Input
-            id="pushplusToken"
+            id="wxpusherUid"
             autoComplete="off"
             spellCheck={false}
-            placeholder={notify?.enabled ? "粘贴新 Token 以更换" : "粘贴 pushplus.plus 个人中心的 Token"}
-            value={notifyToken}
-            onChange={(event) => setNotifyToken(event.target.value)}
+            placeholder={notify?.enabled ? "粘贴新 UID 以更换" : "粘贴公众号回复的 UID_ 开头字符串"}
+            value={notifyUid}
+            onChange={(event) => setNotifyUid(event.target.value)}
           />
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={saveNotify} disabled={notifyBusy || !notifyToken.trim()}>
+            <Button className="flex-1" onClick={saveNotify} disabled={notifyBusy || !notifyUid.trim()}>
               {notifyBusy ? <Loader2 className="animate-spin" /> : <Send />}
               {notify?.enabled ? "更新绑定" : "保存并测试"}
             </Button>

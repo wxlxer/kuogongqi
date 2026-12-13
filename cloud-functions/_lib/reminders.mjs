@@ -1,7 +1,8 @@
 // 每日到期提醒：与小程序 reminder 云函数同一套判定（间隔、步数、按颌取最近一次调整），
 // 每个接收人每天最多一条；同一周期的（孩子 + 颌 + 到期日）不重复发送。
+// 推送走 WxPusher（发到个人微信），appToken 由调用方从服务端环境变量传入。
 import { rows } from './http.mjs';
-import { sendPushplus } from './pushplus.mjs';
+import { sendWxpusher } from './wxpusher.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TZ_OFFSET = 8 * 60 * 60 * 1000;
@@ -74,31 +75,31 @@ function buildDigest(blocks, origin, todayNum) {
   const title = `扩弓记 · ${blocks[0].child.name} 今天该调整了`.slice(0, 100);
   const lines = [];
   for (const { child, dues } of blocks) {
-    lines.push(`**${child.name}**`);
+    lines.push(`【${child.name}】`);
     for (const due of dues) {
       const gap = due.adjustedBefore ? `距上次调整已 ${due.daysSince} 天` : `距开始已 ${due.daysSince} 天`;
-      lines.push(`- ${due.jaw === 'upper' ? '上颌' : '下颌'}：加 ${due.step} 格（${gap}）`);
+      lines.push(`${due.jaw === 'upper' ? '上颌' : '下颌'}：加 ${due.step} 格（${gap}）`);
     }
     const visit = visitNote(child.next_visit_at, todayNum);
-    if (visit) lines.push(`- 下次复诊：${visit}`);
+    if (visit) lines.push(`下次复诊：${visit}`);
     lines.push('');
   }
   if (typeof origin === 'string' && origin.startsWith('https://')) {
-    lines.push(`[打开扩弓记](${origin}/)`);
+    lines.push(`打开扩弓记：${origin}/`);
   }
   return { title, content: lines.join('\n').trim() };
 }
 
 const shortId = (value) => (typeof value === 'string' && value.length > 8 ? value.slice(0, 8) : String(value ?? ''));
 
-export async function runDailyReminders({ db, origin = '', now = Date.now() }) {
+export async function runDailyReminders({ db, origin = '', wxpusherToken = '', now = Date.now() }) {
   const todayNum = todayDayNumber(now);
   const todayYmd = ymdFromDayNumber(todayNum);
   const summary = { date: todayYmd, sent: 0, failed: 0, skipped: 0, details: [] };
 
   const targets = rows(await db.from('notify_targets')
     .select('id,user_id,kind,token,enabled,last_sent_on,last_sent_cycle')
-    .eq('kind', 'pushplus').eq('enabled', 1).limit(100));
+    .eq('kind', 'wxpusher').eq('enabled', 1).limit(100));
   if (targets.length === 0) return summary;
 
   const children = rows(await db.from('children')
@@ -147,7 +148,7 @@ export async function runDailyReminders({ db, origin = '', now = Date.now() }) {
 
     const message = buildDigest(blocks, origin, todayNum);
     try {
-      await sendPushplus(target.token, message);
+      await sendWxpusher(wxpusherToken, target.token, message);
       await db.from('notify_targets').update({
         last_sent_on: todayYmd,
         last_sent_cycle: cycleKey,

@@ -10,7 +10,7 @@ import { hashPassword, verifyPassword, verifyPasswordAgainstDummy } from './pass
 import { SESSION_TTL_MS, clearSessionCookie, createSession, revokeSession, sessionCookie, validateSession } from './sessions.mjs';
 import { consume } from './limiter.mjs';
 import { verifyUploadedObject } from './storage-validation.mjs';
-import { maskToken, sendPushplus } from './pushplus.mjs';
+import { maskUid, sendWxpusher } from './wxpusher.mjs';
 import { runDailyReminders } from './reminders.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
@@ -20,7 +20,7 @@ const PHOTOS_PER_CHECKUP_MAX = 12;
 const ADJUSTMENT_LIMIT = 300;
 const CHECKUP_LIMIT = 60;
 const PHOTO_LIMIT = 600;
-const PUSHPLUS_TOKEN_RE = /^[A-Za-z0-9_-]{8,128}$/;
+const WXPUSHER_UID_RE = /^UID_[A-Za-z0-9]{1,64}$/;
 
 const CHILD_COLUMNS = 'id,owner_id,name,upper_started_on,lower_started_on,next_visit_at,interval_days,upper_step,lower_step,created_at';
 const ADJUSTMENT_COLUMNS = 'id,child_id,jaw,occurred_at,notches,note,created_at';
@@ -622,36 +622,35 @@ async function acceptInvite(db, request, code) {
   return json({ child: childOut(child) });
 }
 
-// 微信提醒：PushPlus Token 只进库、只回脱敏提示，测试发送当场验证通道。
+// 微信提醒：WxPusher 的 UID 只进库、只回脱敏提示，测试发送当场验证通道。
 async function findNotifyTarget(db, userId) {
   return rows(await db.from('notify_targets')
     .select('id,user_id,kind,token,enabled,last_sent_on,last_sent_cycle,last_sent_at,created_at')
-    .eq('user_id', userId).eq('kind', 'pushplus').limit(1));
+    .eq('user_id', userId).eq('kind', 'wxpusher').limit(1));
 }
 
 function notifyState(row) {
   const active = Boolean(row) && row.enabled === 1 && typeof row.token === 'string' && row.token.length > 0;
-  return { enabled: active, hint: active ? maskToken(row.token) : null };
+  return { enabled: active, hint: active ? maskUid(row.token) : null };
 }
 
 async function notifyStatus(db, request) {
   const session = await requireSession(db, request);
   const found = await findNotifyTarget(db, session.userId);
-  return json({ pushplus: notifyState(found[0]) });
+  return json({ wxpusher: notifyState(found[0]) });
 }
 
 const TEST_MESSAGE = {
   title: '扩弓记 · 微信提醒已连接',
   content: '测试消息：微信提醒通道正常。\n\n到期当天会在这里提醒上颌 / 下颌该加几格，以及临近的复诊时间。',
-  template: 'markdown',
 };
 
-async function savePushplus(db, request) {
+async function saveWxpusher(db, request, wxpusherToken) {
   const session = await requireSession(db, request);
   const limit = await consume(db, 'notify', session.userId);
   if (!limit.allowed) return errorJson('rate_limited', 429, retryAfter(limit));
   const body = await readJson(request);
-  const raw = body?.token;
+  const raw = body?.uid;
   const found = await findNotifyTarget(db, session.userId);
 
   if (raw == null || raw === '') {
@@ -660,23 +659,23 @@ async function savePushplus(db, request) {
         .update({ token: null, enabled: 0, last_sent_on: null, last_sent_cycle: null })
         .eq('id', found[0].id).select('id');
     }
-    return json({ pushplus: { enabled: false, hint: null }, test: null });
+    return json({ wxpusher: { enabled: false, hint: null }, test: null });
   }
 
-  if (typeof raw !== 'string') throw new AppError('invalid_token', 400);
-  const token = raw.trim();
-  if (!PUSHPLUS_TOKEN_RE.test(token)) throw new AppError('invalid_token', 400);
+  if (typeof raw !== 'string') throw new AppError('invalid_uid', 400);
+  const uid = raw.trim();
+  if (!WXPUSHER_UID_RE.test(uid)) throw new AppError('invalid_uid', 400);
 
   if (found.length === 1) {
-    const updated = rows(await db.from('notify_targets').update({ token, enabled: 1 })
+    const updated = rows(await db.from('notify_targets').update({ token: uid, enabled: 1 })
       .eq('id', found[0].id).select('id'));
     if (updated.length !== 1) throw new AppError('write_conflict', 409);
   } else {
     const created = rows(await db.from('notify_targets').insertIfAbsent({
       id: crypto.randomUUID(),
       user_id: session.userId,
-      kind: 'pushplus',
-      token,
+      kind: 'wxpusher',
+      token: uid,
       enabled: 1,
       last_sent_on: null,
       last_sent_cycle: null,
@@ -688,21 +687,21 @@ async function savePushplus(db, request) {
 
   let test = { ok: true };
   try {
-    await sendPushplus(token, TEST_MESSAGE);
+    await sendWxpusher(wxpusherToken, uid, TEST_MESSAGE);
   } catch (error) {
     test = { ok: false, error: typeof error?.code === 'string' ? error.code : 'notify_failed' };
   }
-  return json({ pushplus: { enabled: true, hint: maskToken(token) }, test });
+  return json({ wxpusher: { enabled: true, hint: maskUid(uid) }, test });
 }
 
-async function testPushplus(db, request) {
+async function testWxpusher(db, request, wxpusherToken) {
   const session = await requireSession(db, request);
   const limit = await consume(db, 'notify_test', session.userId);
   if (!limit.allowed) return errorJson('rate_limited', 429, retryAfter(limit));
   const found = await findNotifyTarget(db, session.userId);
   if (!notifyState(found[0]).enabled) throw new AppError('notify_not_configured', 404);
   try {
-    await sendPushplus(found[0].token, TEST_MESSAGE);
+    await sendWxpusher(wxpusherToken, found[0].token, TEST_MESSAGE);
   } catch (error) {
     const code = typeof error?.code === 'string' ? error.code : 'notify_failed';
     return errorJson(code, code === 'notify_unavailable' ? 503 : 502);
@@ -718,19 +717,19 @@ function safeEqual(left, right) {
 }
 
 // 定时任务入口：外部 cron 带 CRON_SECRET 调用，不走浏览器同源校验。
-async function remindRun(db, request, origin, cronSecret) {
+async function remindRun(db, request, origin, cronSecret, wxpusherToken) {
   if (!cronSecret) return errorJson('cron_not_configured', 503);
   const provided = request.headers.get('x-cron-secret') ?? new URL(request.url).searchParams.get('key') ?? '';
   if (!provided || !safeEqual(String(provided), String(cronSecret))) return errorJson('forbidden', 403);
-  return json(await runDailyReminders({ db, origin }));
+  return json(await runDailyReminders({ db, origin, wxpusherToken }));
 }
 
-async function route(db, storage, request, origin, cronSecret) {
+async function route(db, storage, request, origin, cronSecret, wxpusherToken) {
   const path = applicationPath(request);
 
   // 定时任务由外部 cron 触发，没有浏览器 Origin，先于同源校验处理。
   if (path === '/api/reminders/run' && (request.method === 'POST' || request.method === 'GET')) {
-    return remindRun(db, request, origin, cronSecret);
+    return remindRun(db, request, origin, cronSecret, wxpusherToken);
   }
 
   requireTrustedOrigin(request, origin);
@@ -743,8 +742,8 @@ async function route(db, storage, request, origin, cronSecret) {
   if (path === '/api/bootstrap' && request.method === 'GET') return bootstrap(db, request);
   if (path === '/api/children' && request.method === 'POST') return createChild(db, request);
   if (path === '/api/notify' && request.method === 'GET') return notifyStatus(db, request);
-  if (path === '/api/notify/pushplus' && request.method === 'PUT') return savePushplus(db, request);
-  if (path === '/api/notify/pushplus/test' && request.method === 'POST') return testPushplus(db, request);
+  if (path === '/api/notify/wxpusher' && request.method === 'PUT') return saveWxpusher(db, request, wxpusherToken);
+  if (path === '/api/notify/wxpusher/test' && request.method === 'POST') return testWxpusher(db, request, wxpusherToken);
 
   const childMatch = path.match(/^\/api\/children\/([0-9a-f-]{36})(\/records|\/invite)?$/);
   if (childMatch && childMatch[2] === '/records' && request.method === 'GET') return childRecords(db, request, childMatch[1]);
@@ -779,12 +778,13 @@ async function route(db, storage, request, origin, cronSecret) {
 }
 
 // 依赖注入只用于本地测试；ctx 只用于取 request，不使用其中的平台身份。
-export function createApplication({ db, storage, origin = '', cronSecret = '' }) {
+export function createApplication({ db, storage, origin = '', cronSecret = '', wxpusherToken = '' }) {
   return async function handle(ctx) {
     try {
       const configuredOrigin = typeof origin === 'function' ? origin() : origin;
       const configuredSecret = typeof cronSecret === 'function' ? cronSecret() : cronSecret;
-      return await route(db, storage, ctx.request, configuredOrigin, configuredSecret);
+      const configuredWxpusher = typeof wxpusherToken === 'function' ? wxpusherToken() : wxpusherToken;
+      return await route(db, storage, ctx.request, configuredOrigin, configuredSecret, configuredWxpusher);
     } catch (error) {
       if (error instanceof SessionRequired || error?.name === 'SessionRequired') return unauthorized(error.state, ctx.request);
       // 打包器可能复制模块，跨文件的 AppError 不再是同一个类；按形状识别。

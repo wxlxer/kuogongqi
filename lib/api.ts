@@ -75,10 +75,10 @@ export const api = {
   updateCheckup: (id: string, changes: { takenOn?: string; note?: string | null }) =>
     patch(`/api/checkups/${id}`, changes),
   voidCheckup: (id: string) => post(`/api/checkups/${id}/void`, {}),
-  notifyStatus: (): Promise<{ pushplus: WechatNotify }> => requestJson("/api/notify"),
-  setPushplus: (token: string | null): Promise<{ pushplus: WechatNotify; test: { ok: boolean; error?: string } | null }> =>
-    requestJson("/api/notify/pushplus", { method: "PUT", body: JSON.stringify({ token }) }),
-  testPushplus: (): Promise<{ ok: true }> => post("/api/notify/pushplus/test", {}),
+  notifyStatus: (): Promise<{ wxpusher: WechatNotify }> => requestJson("/api/notify"),
+  setWxpusher: (uid: string | null): Promise<{ wxpusher: WechatNotify; test: { ok: boolean; error?: string } | null }> =>
+    requestJson("/api/notify/wxpusher", { method: "PUT", body: JSON.stringify({ uid }) }),
+  testWxpusher: (): Promise<{ ok: true }> => post("/api/notify/wxpusher/test", {}),
   signPhoto: async (id: string): Promise<string> => {
     const result = await post(`/api/photos/${id}/sign`, {});
     const url = result?.signedUrl;
@@ -147,14 +147,11 @@ const MESSAGES: Record<string, string> = {
   write_conflict: "数据有变化，请刷新后重试。",
   database_unavailable: "数据服务暂时不可用，请稍后重试。",
   origin_forbidden: "请通过应用页面访问。",
-  invalid_token: "Token 格式不正确，请从 PushPlus 个人中心重新复制。",
+  invalid_uid: "UID 无效或还未订阅，请通过订阅链接关注公众号后重新复制 UID。",
   notify_not_configured: "还没有绑定微信提醒。",
+  notify_app_token_invalid: "推送服务配置有误，请联系管理员检查 WXPUSHER_APP_TOKEN。",
   notify_unavailable: "微信推送服务暂时不可用，请稍后重试。",
-  notify_unverified: "PushPlus 账号还未实名，请先在官网完成实名。",
-  notify_quota: "PushPlus 今日额度已用完，请明天再试。",
-  notify_restricted: "PushPlus 账号受到限制（可能触发了限流），请稍后再试。",
-  notify_rate_limited: "发送太频繁，PushPlus 暂时拒绝，请稍后再试。",
-  notify_failed: "微信推送失败，请检查 PushPlus 配置。",
+  notify_failed: "微信推送失败，请重新订阅后再试。",
 };
 
 export function messageFor(error: unknown): string {

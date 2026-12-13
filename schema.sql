@@ -23,7 +23,7 @@ CREATE TABLE app.auth_limiter (
   attempt_count integer NOT NULL
 );
 
--- 微信提醒（PushPlus）：token 只存服务端，接口只返回脱敏提示。
+-- 微信提醒（WxPusher）：token 列存用户 UID，只存服务端，接口只返回脱敏提示。
 CREATE TABLE app.notify_targets (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL,
